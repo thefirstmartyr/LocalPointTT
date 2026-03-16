@@ -14,6 +14,7 @@ class TransactionModel {
   final int points;
   final String description;
   final DateTime timestamp;
+  final String? staffUserId;
 
   TransactionModel({
     required this.id,
@@ -24,6 +25,7 @@ class TransactionModel {
     required this.points,
     required this.description,
     required this.timestamp,
+    this.staffUserId,
   });
 
   // Convert TransactionModel to Map for Firestore
@@ -36,6 +38,7 @@ class TransactionModel {
       'points': points,
       'description': description,
       'timestamp': Timestamp.fromDate(timestamp),
+      if (staffUserId != null) 'staffUserId': staffUserId,
     };
   }
 
@@ -54,6 +57,7 @@ class TransactionModel {
       points: data['points'] ?? 0,
       description: data['description'] ?? '',
       timestamp: (data['timestamp'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      staffUserId: data['staffUserId'] as String?,
     );
   }
 
@@ -70,9 +74,11 @@ class TransactionModel {
       ),
       points: map['points'] ?? 0,
       description: map['description'] ?? '',
-      timestamp: map['timestamp'] is DateTime 
-          ? map['timestamp'] 
-          : DateTime.parse(map['timestamp'] ?? DateTime.now().toIso8601String()),
+      timestamp: map['timestamp'] is DateTime
+          ? map['timestamp']
+          : DateTime.parse(
+              map['timestamp'] ?? DateTime.now().toIso8601String()),
+      staffUserId: map['staffUserId'] as String?,
     );
   }
 
@@ -87,6 +93,7 @@ class TransactionModel {
       'points': points,
       'description': description,
       'timestamp': timestamp.toIso8601String(),
+      if (staffUserId != null) 'staffUserId': staffUserId,
     };
   }
 
@@ -106,6 +113,7 @@ class TransactionModel {
     int? points,
     String? description,
     DateTime? timestamp,
+    String? staffUserId,
   }) {
     return TransactionModel(
       id: id ?? this.id,
@@ -116,6 +124,7 @@ class TransactionModel {
       points: points ?? this.points,
       description: description ?? this.description,
       timestamp: timestamp ?? this.timestamp,
+      staffUserId: staffUserId ?? this.staffUserId,
     );
   }
 }

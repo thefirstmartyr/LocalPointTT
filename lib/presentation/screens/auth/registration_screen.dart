@@ -37,6 +37,36 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     super.dispose();
   }
 
+  Future<void> _navigateAfterSuccessfulRegistration() async {
+    final shouldStartOwnerFlow = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Create a business?'),
+        content: const Text(
+          'Do you want to set up a business now and become an owner?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Create Business'),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted) {
+      return;
+    }
+
+    Navigator.of(context).pushReplacementNamed(
+      shouldStartOwnerFlow == true ? AppRoutes.ownerOnboarding : AppRoutes.home,
+    );
+  }
+
   Future<void> _handleRegistration() async {
     if (!_agreedToTerms) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -57,8 +87,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           password: _passwordController.text,
           firstName: _firstNameController.text.trim(),
           lastName: _lastNameController.text.trim(),
-          phone: _phoneController.text.trim().isEmpty 
-              ? null 
+          phone: _phoneController.text.trim().isEmpty
+              ? null
               : _phoneController.text.trim(),
         );
 
@@ -66,7 +96,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           setState(() {
             _isLoading = false;
           });
-          
+
           // Show success message
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -74,16 +104,15 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               backgroundColor: Colors.green,
             ),
           );
-          
-          // Navigate to home screen
-          Navigator.of(context).pushReplacementNamed(AppRoutes.home);
+
+          await _navigateAfterSuccessfulRegistration();
         }
       } catch (e) {
         if (mounted) {
           setState(() {
             _isLoading = false;
           });
-          
+
           // Show error message
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -118,7 +147,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         setState(() {
           _isLoading = false;
         });
-        
+
         // Navigate to home screen
         Navigator.of(context).pushReplacementNamed(AppRoutes.home);
       }
@@ -127,7 +156,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         setState(() {
           _isLoading = false;
         });
-        
+
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(e.toString()),
@@ -175,7 +204,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   ),
                 ),
                 const SizedBox(height: AppDimensions.spacingXL),
-                
+
                 // First Name field
                 TextFormField(
                   key: const Key('reg_first_name_field'),
@@ -194,7 +223,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   },
                 ),
                 const SizedBox(height: AppDimensions.spacingM),
-                
+
                 // Last Name field
                 TextFormField(
                   key: const Key('reg_last_name_field'),
@@ -213,7 +242,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   },
                 ),
                 const SizedBox(height: AppDimensions.spacingM),
-                
+
                 // Email field
                 TextFormField(
                   key: const Key('reg_email_field'),
@@ -234,7 +263,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   },
                 ),
                 const SizedBox(height: AppDimensions.spacingM),
-                
+
                 // Phone field
                 TextFormField(
                   key: const Key('reg_phone_field'),
@@ -259,7 +288,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   },
                 ),
                 const SizedBox(height: AppDimensions.spacingM),
-                
+
                 // Password field
                 TextFormField(
                   key: const Key('reg_password_field'),
@@ -270,7 +299,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     prefixIcon: const Icon(Icons.lock_outline),
                     suffixIcon: IconButton(
                       icon: Icon(
-                        _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                        _obscurePassword
+                            ? Icons.visibility_off
+                            : Icons.visibility,
                       ),
                       onPressed: () {
                         setState(() {
@@ -290,7 +321,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   },
                 ),
                 const SizedBox(height: AppDimensions.spacingM),
-                
+
                 // Confirm Password field
                 TextFormField(
                   key: const Key('reg_confirm_password_field'),
@@ -301,7 +332,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     prefixIcon: const Icon(Icons.lock_outline),
                     suffixIcon: IconButton(
                       icon: Icon(
-                        _obscureConfirmPassword ? Icons.visibility_off : Icons.visibility,
+                        _obscureConfirmPassword
+                            ? Icons.visibility_off
+                            : Icons.visibility,
                       ),
                       onPressed: () {
                         setState(() {
@@ -321,7 +354,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   },
                 ),
                 const SizedBox(height: AppDimensions.spacingM),
-                
+
                 // Terms and conditions checkbox
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -350,7 +383,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                                   AppRoutes.legalInfo,
                                   arguments: {
                                     'title': 'Terms of Service',
-                                    'content': 'Terms of Service content will be displayed here. This should be replaced with actual legal text from your organization.',
+                                    'content':
+                                        'Terms of Service content will be displayed here. This should be replaced with actual legal text from your organization.',
                                   },
                                 );
                               },
@@ -373,7 +407,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                                   AppRoutes.legalInfo,
                                   arguments: {
                                     'title': 'Privacy Policy',
-                                    'content': 'Privacy Policy content will be displayed here. This should be replaced with actual legal text from your organization.',
+                                    'content':
+                                        'Privacy Policy content will be displayed here. This should be replaced with actual legal text from your organization.',
                                   },
                                 );
                               },
@@ -393,7 +428,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   ],
                 ),
                 const SizedBox(height: AppDimensions.spacingL),
-                
+
                 // Sign up button
                 ElevatedButton(
                   key: const Key('reg_submit_button'),
@@ -404,19 +439,21 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                           width: 20,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(Colors.white),
                           ),
                         )
                       : const Text(AppStrings.signUp),
                 ),
                 const SizedBox(height: AppDimensions.spacingM),
-                
+
                 // Divider with "or"
                 const Row(
                   children: [
                     Expanded(child: Divider()),
                     Padding(
-                      padding: EdgeInsets.symmetric(horizontal: AppDimensions.spacingM),
+                      padding: EdgeInsets.symmetric(
+                          horizontal: AppDimensions.spacingM),
                       child: Text(
                         'OR',
                         style: TextStyle(
@@ -429,7 +466,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   ],
                 ),
                 const SizedBox(height: AppDimensions.spacingM),
-                
+
                 // Sign up with Google
                 OutlinedButton.icon(
                   onPressed: _isLoading ? null : _handleGoogleSignUp,
@@ -437,7 +474,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   label: const Text('Sign up with Google'),
                 ),
                 const SizedBox(height: AppDimensions.spacingL),
-                
+
                 // Already have account
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,

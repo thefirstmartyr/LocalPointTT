@@ -1,11 +1,15 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+
 import '../models/user_model.dart';
+import 'staff_access_service.dart';
 
 class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final StaffAccessService _staffAccessService = StaffAccessService.instance;
 
   // Get current user
   User? get currentUser => _auth.currentUser;
@@ -16,6 +20,8 @@ class AuthService {
   // Sign in with email and password
   Future<UserModel?> signIn(String email, String password) async {
     try {
+      _staffAccessService.clearSelection();
+
       final UserCredential result = await _auth.signInWithEmailAndPassword(
         email: email,
         password: password,
@@ -39,6 +45,8 @@ class AuthService {
     String? phone,
   }) async {
     try {
+      _staffAccessService.clearSelection();
+
       // Create user in Firebase Auth
       final UserCredential result = await _auth.createUserWithEmailAndPassword(
         email: email,
@@ -55,11 +63,15 @@ class AuthService {
         firstName: firstName,
         lastName: lastName,
         email: email,
+        role: 'customer',
         phone: phone,
         createdAt: DateTime.now(),
       );
 
-      await _firestore.collection('users').doc(result.user!.uid).set(userModel.toMap());
+      await _firestore
+          .collection('users')
+          .doc(result.user!.uid)
+          .set(userModel.toMap());
 
       // Update display name in Firebase Auth
       await result.user!.updateDisplayName('$firstName $lastName');
@@ -73,6 +85,7 @@ class AuthService {
   // Sign out
   Future<void> signOut() async {
     try {
+      _staffAccessService.clearSelection();
       await _auth.signOut();
     } catch (e) {
       throw Exception('Failed to sign out: $e');
@@ -113,32 +126,39 @@ class AuthService {
   // Sign in with Google
   Future<UserModel?> signInWithGoogle() async {
     try {
-      // Trigger the Google Sign-In flow
-      final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
-      
-      if (googleUser == null) {
-        // User cancelled the sign-in
-        return null;
+      _staffAccessService.clearSelection();
+      UserCredential result;
+
+      if (kIsWeb) {
+        // On web, use Firebase popup flow to avoid GoogleSignIn web client-id assertions.
+        final provider = GoogleAuthProvider()
+          ..addScope('email')
+          ..addScope('profile');
+        result = await _auth.signInWithPopup(provider);
+      } else {
+        // On mobile, use google_sign_in plugin.
+        final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
+        if (googleUser == null) {
+          // User cancelled the sign-in
+          return null;
+        }
+
+        final GoogleSignInAuthentication googleAuth =
+            await googleUser.authentication;
+        final credential = GoogleAuthProvider.credential(
+          accessToken: googleAuth.accessToken,
+          idToken: googleAuth.idToken,
+        );
+        result = await _auth.signInWithCredential(credential);
       }
-
-      // Obtain the auth details from the request
-      final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
-
-      // Create a new credential
-      final credential = GoogleAuthProvider.credential(
-        accessToken: googleAuth.accessToken,
-        idToken: googleAuth.idToken,
-      );
-
-      // Sign in to Firebase with the Google credential
-      final UserCredential result = await _auth.signInWithCredential(credential);
 
       if (result.user == null) {
         throw Exception('Failed to sign in with Google');
       }
 
       // Check if user document exists in Firestore
-      final userDoc = await _firestore.collection('users').doc(result.user!.uid).get();
+      final userDoc =
+          await _firestore.collection('users').doc(result.user!.uid).get();
 
       if (!userDoc.exists) {
         // Create new user document for first-time Google sign-in
@@ -148,11 +168,15 @@ class AuthService {
           firstName: names.isNotEmpty ? names.first : 'User',
           lastName: names.length > 1 ? names.sublist(1).join(' ') : '',
           email: result.user!.email ?? '',
+          role: 'customer',
           phone: result.user!.phoneNumber,
           createdAt: DateTime.now(),
         );
 
-        await _firestore.collection('users').doc(result.user!.uid).set(userModel.toMap());
+        await _firestore
+            .collection('users')
+            .doc(result.user!.uid)
+            .set(userModel.toMap());
         return userModel;
       }
 

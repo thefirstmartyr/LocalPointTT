@@ -36,7 +36,7 @@ class UserRepository {
           .where('email', isEqualTo: email)
           .limit(1)
           .get();
-      
+
       if (querySnapshot.docs.isNotEmpty) {
         return UserModel.fromFirestore(querySnapshot.docs.first);
       }
@@ -49,7 +49,10 @@ class UserRepository {
   // Update user
   Future<void> updateUser(UserModel user) async {
     try {
-      await _firestore.collection(_collection).doc(user.id).update(user.toMap());
+      await _firestore
+          .collection(_collection)
+          .doc(user.id)
+          .update(user.toMap());
     } catch (e) {
       throw Exception('Failed to update user: $e');
     }
@@ -92,6 +95,17 @@ class UserRepository {
       });
     } catch (e) {
       throw Exception('Failed to update phone: $e');
+    }
+  }
+
+  // Update user role
+  Future<void> updateRole(String userId, String role) async {
+    try {
+      await _firestore.collection(_collection).doc(userId).update({
+        'role': role,
+      });
+    } catch (e) {
+      throw Exception('Failed to update role: $e');
     }
   }
 }

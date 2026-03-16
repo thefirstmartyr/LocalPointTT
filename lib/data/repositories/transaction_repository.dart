@@ -18,7 +18,8 @@ class TransactionRepository {
   // Create a transaction
   Future<String> createTransaction(TransactionModel transaction) async {
     try {
-      final docRef = await _firestore.collection(_collection).add(transaction.toMap());
+      final docRef =
+          await _firestore.collection(_collection).add(transaction.toMap());
       return docRef.id;
     } catch (e) {
       throw Exception('Failed to create transaction: $e');
@@ -28,7 +29,8 @@ class TransactionRepository {
   // Get transaction by ID
   Future<TransactionModel?> getTransactionById(String transactionId) async {
     try {
-      final doc = await _firestore.collection(_collection).doc(transactionId).get();
+      final doc =
+          await _firestore.collection(_collection).doc(transactionId).get();
       if (doc.exists) {
         return TransactionModel.fromFirestore(doc);
       }
@@ -170,7 +172,8 @@ class TransactionRepository {
   }
 
   // Get business transactions
-  Future<List<TransactionModel>> getBusinessTransactions(String businessId) async {
+  Future<List<TransactionModel>> getBusinessTransactions(
+      String businessId) async {
     try {
       final querySnapshot = await _firestore
           .collection(_collection)
@@ -205,11 +208,11 @@ class TransactionRepository {
         .where('userId', isEqualTo: userId)
         .snapshots()
         .map((snapshot) {
-          final items = snapshot.docs
-              .map((doc) => TransactionModel.fromFirestore(doc))
-              .toList();
-          return _sortedByNewest(items).take(50).toList();
-        });
+      final items = snapshot.docs
+          .map((doc) => TransactionModel.fromFirestore(doc))
+          .toList();
+      return _sortedByNewest(items).take(50).toList();
+    });
   }
 
   // Get user total points earned
@@ -220,13 +223,13 @@ class TransactionRepository {
           .where('userId', isEqualTo: userId)
           .where('type', isEqualTo: TransactionType.earn.name)
           .get();
-      
+
       int totalPoints = 0;
       for (var doc in querySnapshot.docs) {
         final transaction = TransactionModel.fromFirestore(doc);
         totalPoints += transaction.points;
       }
-      
+
       return totalPoints;
     } catch (e) {
       throw Exception('Failed to get user total points: $e');
@@ -241,16 +244,46 @@ class TransactionRepository {
           .where('userId', isEqualTo: userId)
           .where('type', isEqualTo: TransactionType.redeem.name)
           .get();
-      
+
       int totalPoints = 0;
       for (var doc in querySnapshot.docs) {
         final transaction = TransactionModel.fromFirestore(doc);
         totalPoints += transaction.points;
       }
-      
+
       return totalPoints;
     } catch (e) {
       throw Exception('Failed to get user total points redeemed: $e');
+    }
+  }
+
+  // Get transactions processed by a staff member
+  Future<List<TransactionModel>> getStaffTransactions(
+      String staffUserId) async {
+    try {
+      final querySnapshot = await _firestore
+          .collection(_collection)
+          .where('staffUserId', isEqualTo: staffUserId)
+          .orderBy('timestamp', descending: true)
+          .get();
+
+      return querySnapshot.docs
+          .map((doc) => TransactionModel.fromFirestore(doc))
+          .toList();
+    } catch (e) {
+      if (_isMissingIndexError(e)) {
+        final fallbackSnapshot = await _firestore
+            .collection(_collection)
+            .where('staffUserId', isEqualTo: staffUserId)
+            .get();
+
+        return _sortedByNewest(
+          fallbackSnapshot.docs
+              .map((doc) => TransactionModel.fromFirestore(doc))
+              .toList(),
+        );
+      }
+      throw Exception('Failed to get staff transactions: $e');
     }
   }
 }

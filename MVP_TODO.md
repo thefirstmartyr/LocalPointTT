@@ -1,6 +1,6 @@
 # Local Point TT - MVP TODO
 
-Last updated: 2026-03-06
+Last updated: 2026-03-15
 
 ## 1. Missing Screens (Must Build)
 - [x] Staff Login Screen (`lib/presentation/screens/staff/staff_login_screen.dart`)
@@ -60,6 +60,7 @@ Last updated: 2026-03-06
 - [x] Add centralized named routing (`routes/app_router.dart`) instead of scattered `MaterialPageRoute`
 - [x] Add route guards for auth vs unauthenticated flows
 - [x] Add role-based route entry for customer vs staff users
+- [x] Enforce business-scoped staff authorization and business selection before staff tools
 
 ## 4. MVP Quality and Release Readiness
 - [ ] Add widget/integration tests for critical flows:

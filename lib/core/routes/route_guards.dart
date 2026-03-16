@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+
 import 'app_routes.dart';
+import '../../data/services/staff_access_service.dart';
 
 /// Enum for user roles
 enum UserRole {
   customer,
   staff,
+  owner,
   unknown,
 }
 
@@ -14,6 +17,8 @@ enum UserRole {
 class RouteGuards {
   static final FirebaseAuth _auth = FirebaseAuth.instance;
   static final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  static final StaffAccessService _staffAccessService =
+      StaffAccessService.instance;
 
   /// Check if user is authenticated
   static bool isAuthenticated() {
@@ -31,8 +36,10 @@ class RouteGuards {
       if (!userDoc.exists) return UserRole.unknown;
 
       final role = userDoc.data()?['role'] as String?;
-      
+
       switch (role) {
+        case 'owner':
+          return UserRole.owner;
         case 'staff':
           return UserRole.staff;
         case 'customer':
@@ -50,16 +57,31 @@ class RouteGuards {
       return AppRoutes.login;
     }
 
-    final role = await getUserRole();
-    
-    switch (role) {
-      case UserRole.staff:
-        return AppRoutes.staffScanner;
-      case UserRole.customer:
-        return AppRoutes.home;
-      case UserRole.unknown:
-        return AppRoutes.login;
+    final staffMemberships =
+        await _staffAccessService.getActiveMembershipsForCurrentUser(
+      refresh: true,
+    );
+
+    if (staffMemberships.isNotEmpty) {
+      final selectedMembership =
+          await _staffAccessService.getSelectedMembership(
+        refresh: true,
+      );
+
+      if (selectedMembership != null) {
+        return AppRoutes.staffDashboard;
+      }
+
+      return AppRoutes.staffBusinessSelection;
     }
+
+    return AppRoutes.home;
+  }
+
+  static Future<StaffAccessDecision> getStaffAccessDecision({
+    bool refresh = false,
+  }) {
+    return _staffAccessService.getCurrentAccessDecision(refresh: refresh);
   }
 
   /// Auth guard middleware - redirects to login if not authenticated
@@ -96,11 +118,13 @@ class RouteGuards {
     }
 
     final userRole = await getUserRole();
-    
+
     if (userRole != requiredRole) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         Navigator.of(context).pushNamedAndRemoveUntil(
-          userRole == UserRole.staff ? AppRoutes.staffScanner : AppRoutes.home,
+          userRole == UserRole.staff
+              ? AppRoutes.staffDashboard
+              : AppRoutes.home,
           (route) => false,
         );
       });
@@ -113,16 +137,107 @@ class RouteGuards {
   /// Guest guard - redirect authenticated users away from auth screens
   static void guestGuard(BuildContext context) {
     if (isAuthenticated()) {
-      getUserRole().then((role) {
-        final route = role == UserRole.staff 
-            ? AppRoutes.staffScanner 
-            : AppRoutes.home;
-        
+      getInitialRoute().then((route) {
         Navigator.of(context).pushNamedAndRemoveUntil(
           route,
           (route) => false,
         );
       });
     }
+  }
+}
+
+class StaffRouteGuard extends StatefulWidget {
+  final Widget child;
+  final bool allowBusinessSelection;
+
+  const StaffRouteGuard({
+    required this.child,
+    this.allowBusinessSelection = false,
+    super.key,
+  });
+
+  @override
+  State<StaffRouteGuard> createState() => _StaffRouteGuardState();
+}
+
+class _StaffRouteGuardState extends State<StaffRouteGuard> {
+  late final Future<StaffAccessDecision> _decisionFuture;
+  bool _redirectScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _decisionFuture = RouteGuards.getStaffAccessDecision(refresh: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<StaffAccessDecision>(
+      future: _decisionFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        final decision = snapshot.data;
+        if (decision == null) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        if (decision.status == StaffAccessDecisionStatus.authorized) {
+          if (widget.allowBusinessSelection) {
+            _scheduleRedirect(context, AppRoutes.staffDashboard);
+            return const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            );
+          }
+
+          return widget.child;
+        }
+
+        if (decision.status ==
+                StaffAccessDecisionStatus.businessSelectionRequired &&
+            widget.allowBusinessSelection) {
+          return widget.child;
+        }
+
+        final targetRoute = switch (decision.status) {
+          StaffAccessDecisionStatus.unauthenticated => AppRoutes.login,
+          StaffAccessDecisionStatus.unauthorized => AppRoutes.home,
+          StaffAccessDecisionStatus.businessSelectionRequired =>
+            AppRoutes.staffBusinessSelection,
+          StaffAccessDecisionStatus.authorized => AppRoutes.staffDashboard,
+        };
+
+        _scheduleRedirect(context, targetRoute);
+
+        return const Scaffold(
+          body: Center(child: CircularProgressIndicator()),
+        );
+      },
+    );
+  }
+
+  void _scheduleRedirect(BuildContext context, String routeName) {
+    if (_redirectScheduled) {
+      return;
+    }
+
+    _redirectScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        routeName,
+        (route) => false,
+      );
+    });
   }
 }

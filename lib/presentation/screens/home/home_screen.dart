@@ -474,116 +474,257 @@ class _HomeTabState extends State<HomeTab> {
 }
 
 // Stats Tab
-class StatsTab extends StatelessWidget {
+class StatsTab extends StatefulWidget {
   const StatsTab({super.key});
 
   @override
+  State<StatsTab> createState() => _StatsTabState();
+}
+
+class _StatsTabState extends State<StatsTab> {
+  final FirestoreDataService _dataService = FirestoreDataService();
+  final TransactionRepository _transactionRepository = TransactionRepository();
+  final AuthService _authService = AuthService();
+
+  List<UserProgramModel> _userPrograms = [];
+  List<TransactionModel> _transactions = [];
+  Map<String, BusinessModel> _businesses = {};
+  Map<String, LoyaltyProgramModel> _programs = {};
+  bool _isLoading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStats();
+  }
+
+  Future<void> _loadStats() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+
+    try {
+      final userId = _authService.currentUser?.uid;
+      if (userId == null) {
+        throw Exception('User not logged in');
+      }
+
+      final results = await Future.wait([
+        _dataService.getUserPrograms(userId),
+        _transactionRepository.getUserTransactions(userId),
+      ]);
+
+      final userPrograms = results[0] as List<UserProgramModel>;
+      final transactions = results[1] as List<TransactionModel>;
+
+      final businesses = <String, BusinessModel>{};
+      final programs = <String, LoyaltyProgramModel>{};
+
+      for (final userProgram in userPrograms) {
+        if (!businesses.containsKey(userProgram.businessId)) {
+          final business =
+              await _dataService.getBusinessById(userProgram.businessId);
+          if (business != null) {
+            businesses[userProgram.businessId] = business;
+          }
+        }
+
+        if (!programs.containsKey(userProgram.programId)) {
+          final program = await _dataService.getProgramById(userProgram.programId);
+          if (program != null) {
+            programs[userProgram.programId] = program;
+          }
+        }
+      }
+
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _userPrograms = userPrograms;
+        _transactions = transactions;
+        _businesses = businesses;
+        _programs = programs;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _error = e.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      child: Padding(
-        padding: const EdgeInsets.all(AppDimensions.spacingL),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Your Statistics',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(AppDimensions.spacingL),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.error),
               ),
-            ),
-            const SizedBox(height: AppDimensions.spacingL),
-            
-            // Summary cards
-            Row(
-              children: [
-                Expanded(
-                  child: _buildStatCard(
-                    title: 'Total Points',
-                    value: '1,250',
-                    icon: Icons.stars,
-                    color: AppColors.primary,
-                  ),
-                ),
-                const SizedBox(width: AppDimensions.spacingM),
-                Expanded(
-                  child: _buildStatCard(
-                    title: 'Programs',
-                    value: '3',
-                    icon: Icons.store,
-                    color: AppColors.secondary,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppDimensions.spacingM),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildStatCard(
-                    title: 'This Month',
-                    value: '+340',
-                    icon: Icons.trending_up,
-                    color: AppColors.success,
-                  ),
-                ),
-                const SizedBox(width: AppDimensions.spacingM),
-                Expanded(
-                  child: _buildStatCard(
-                    title: 'Redeemed',
-                    value: '5',
-                    icon: Icons.redeem,
-                    color: AppColors.warning,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppDimensions.spacingXL),
-            
-            // Monthly trend
-            const Text(
-              'Points Earned (Last 6 Months)',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
+              const SizedBox(height: AppDimensions.spacingM),
+              ElevatedButton(
+                onPressed: _loadStats,
+                child: const Text('Retry'),
               ),
-            ),
-            const SizedBox(height: AppDimensions.spacingM),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(AppDimensions.spacingL),
-                child: Column(
-                  children: [
-                    _buildMonthBar('Jan', 0.4),
-                    _buildMonthBar('Feb', 0.6),
-                    _buildMonthBar('Mar', 0.5),
-                    _buildMonthBar('Apr', 0.8),
-                    _buildMonthBar('May', 0.7),
-                    _buildMonthBar('Jun', 0.9),
-                  ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    final totalPoints = _userPrograms.fold<int>(
+      0,
+      (sum, program) => sum + program.currentPoints,
+    );
+    final thisMonthStart = DateTime(DateTime.now().year, DateTime.now().month);
+    final earnedThisMonth = _transactions
+        .where(
+          (transaction) =>
+              transaction.type == TransactionType.earn &&
+              !transaction.timestamp.isBefore(thisMonthStart),
+        )
+        .fold<int>(0, (sum, transaction) => sum + transaction.points);
+    final redeemedPoints = _transactions
+        .where((transaction) => transaction.type == TransactionType.redeem)
+        .fold<int>(0, (sum, transaction) => sum + transaction.points.abs());
+    final monthlyStats = _buildMonthlyStats();
+    final topPrograms = _buildTopPrograms();
+
+    return RefreshIndicator(
+      onRefresh: _loadStats,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: Padding(
+          padding: const EdgeInsets.all(AppDimensions.spacingL),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Your Statistics',
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
                 ),
               ),
-            ),
-            const SizedBox(height: AppDimensions.spacingXL),
-            
-            // Top programs
-            const Text(
-              'Most Active Programs',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
+              const SizedBox(height: AppDimensions.spacingL),
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildStatCard(
+                      title: 'Total Points',
+                      value: '$totalPoints',
+                      icon: Icons.stars,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(width: AppDimensions.spacingM),
+                  Expanded(
+                    child: _buildStatCard(
+                      title: 'Programs',
+                      value: '${_userPrograms.length}',
+                      icon: Icons.store,
+                      color: AppColors.secondary,
+                    ),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: AppDimensions.spacingM),
-            _buildProgramRankCard(1, "Joe's Coffee Shop", 450, 0.45),
-            const SizedBox(height: AppDimensions.spacingS),
-            _buildProgramRankCard(2, "Tech Store", 520, 0.52),
-            const SizedBox(height: AppDimensions.spacingS),
-            _buildProgramRankCard(3, "Best Bakery TT", 280, 0.28),
-          ],
+              const SizedBox(height: AppDimensions.spacingM),
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildStatCard(
+                      title: 'This Month',
+                      value: '+$earnedThisMonth',
+                      icon: Icons.trending_up,
+                      color: AppColors.success,
+                    ),
+                  ),
+                  const SizedBox(width: AppDimensions.spacingM),
+                  Expanded(
+                    child: _buildStatCard(
+                      title: 'Redeemed Pts',
+                      value: '$redeemedPoints',
+                      icon: Icons.redeem,
+                      color: AppColors.warning,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppDimensions.spacingXL),
+              const Text(
+                'Points Earned (Last 6 Months)',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: AppDimensions.spacingM),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppDimensions.spacingL),
+                  child: monthlyStats.every((stat) => stat.points == 0)
+                      ? const Text('No point activity yet.')
+                      : Column(
+                          children: monthlyStats
+                              .map(
+                                (stat) => _buildMonthBar(
+                                  stat.label,
+                                  stat.points,
+                                  monthlyStats,
+                                ),
+                              )
+                              .toList(),
+                        ),
+                ),
+              ),
+              const SizedBox(height: AppDimensions.spacingXL),
+              const Text(
+                'Most Active Programs',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: AppDimensions.spacingM),
+              if (topPrograms.isEmpty)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(AppDimensions.spacingL),
+                    child: Text('Join a program to see activity here.'),
+                  ),
+                )
+              else
+                ...topPrograms.map(
+                  (program) => Padding(
+                    padding:
+                        const EdgeInsets.only(bottom: AppDimensions.spacingS),
+                    child: _buildProgramRankCard(program),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -625,7 +766,92 @@ class StatsTab extends StatelessWidget {
     );
   }
 
-  Widget _buildMonthBar(String month, double value) {
+  List<_MonthlyPointsStat> _buildMonthlyStats() {
+    final now = DateTime.now();
+    return List.generate(6, (index) {
+      final month = DateTime(now.year, now.month - (5 - index));
+      final earnedPoints = _transactions
+          .where(
+            (transaction) =>
+                transaction.type == TransactionType.earn &&
+                transaction.timestamp.year == month.year &&
+                transaction.timestamp.month == month.month,
+          )
+          .fold<int>(0, (sum, transaction) => sum + transaction.points);
+
+      return _MonthlyPointsStat(
+        label: _monthLabel(month),
+        points: earnedPoints,
+      );
+    });
+  }
+
+  List<_ProgramActivityStat> _buildTopPrograms() {
+    final rankedPrograms = List<UserProgramModel>.from(_userPrograms)
+      ..sort((a, b) {
+        final totalEarnedCompare =
+            b.totalPointsEarned.compareTo(a.totalPointsEarned);
+        if (totalEarnedCompare != 0) {
+          return totalEarnedCompare;
+        }
+        return b.currentPoints.compareTo(a.currentPoints);
+      });
+
+    final topPrograms = rankedPrograms.take(3).toList();
+    final highestEarned = topPrograms.isEmpty
+        ? 0
+        : topPrograms
+            .map((program) => program.totalPointsEarned)
+            .reduce((a, b) => a > b ? a : b);
+
+    return List.generate(topPrograms.length, (index) {
+      final userProgram = topPrograms[index];
+      final businessName =
+          _businesses[userProgram.businessId]?.name ?? 'Unknown business';
+      final programName = _programs[userProgram.programId]?.name ?? 'Program';
+      final percentage = highestEarned == 0
+          ? 0.0
+          : userProgram.totalPointsEarned / highestEarned;
+
+      return _ProgramActivityStat(
+        rank: index + 1,
+        title: businessName,
+        subtitle: programName,
+        points: userProgram.totalPointsEarned,
+        percentage: percentage,
+      );
+    });
+  }
+
+  String _monthLabel(DateTime month) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return months[month.month - 1];
+  }
+
+  Widget _buildMonthBar(
+    String month,
+    int points,
+    List<_MonthlyPointsStat> allStats,
+  ) {
+    final maxPoints = allStats.fold<int>(
+      0,
+      (maxValue, stat) => stat.points > maxValue ? stat.points : maxValue,
+    );
+    final normalizedValue = maxPoints == 0 ? 0.0 : points / maxPoints;
+
     return Padding(
       padding: const EdgeInsets.only(bottom: AppDimensions.spacingM),
       child: Row(
@@ -646,7 +872,7 @@ class StatsTab extends StatelessWidget {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
-                value: value,
+                value: normalizedValue,
                 minHeight: 20,
                 backgroundColor: AppColors.surface,
                 valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primary),
@@ -655,7 +881,7 @@ class StatsTab extends StatelessWidget {
           ),
           const SizedBox(width: AppDimensions.spacingS),
           Text(
-            '${(value * 1000).toInt()}',
+            '$points',
             style: const TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -667,7 +893,7 @@ class StatsTab extends StatelessWidget {
     );
   }
 
-  Widget _buildProgramRankCard(int rank, String name, int points, double percentage) {
+  Widget _buildProgramRankCard(_ProgramActivityStat program) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppDimensions.spacingM),
@@ -677,16 +903,20 @@ class StatsTab extends StatelessWidget {
               width: 32,
               height: 32,
               decoration: BoxDecoration(
-                color: rank == 1 ? AppColors.warning : AppColors.primaryLight,
+                color: program.rank == 1
+                    ? AppColors.warning
+                    : AppColors.primaryLight,
                 shape: BoxShape.circle,
               ),
               child: Center(
                 child: Text(
-                  '$rank',
+                  '${program.rank}',
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: rank == 1 ? Colors.white : AppColors.primary,
+                    color: program.rank == 1
+                        ? Colors.white
+                        : AppColors.primary,
                   ),
                 ),
               ),
@@ -697,18 +927,26 @@ class StatsTab extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    name,
+                    program.title,
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: AppColors.textPrimary,
                     ),
                   ),
+                  const SizedBox(height: 2),
+                  Text(
+                    program.subtitle,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
                   const SizedBox(height: 4),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(4),
                     child: LinearProgressIndicator(
-                      value: percentage,
+                      value: program.percentage,
                       minHeight: 6,
                       backgroundColor: AppColors.surface,
                       valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primary),
@@ -719,7 +957,7 @@ class StatsTab extends StatelessWidget {
             ),
             const SizedBox(width: AppDimensions.spacingM),
             Text(
-              '$points pts',
+              '${program.points} pts',
               style: const TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
@@ -731,6 +969,32 @@ class StatsTab extends StatelessWidget {
       ),
     );
   }
+}
+
+class _MonthlyPointsStat {
+  final String label;
+  final int points;
+
+  const _MonthlyPointsStat({
+    required this.label,
+    required this.points,
+  });
+}
+
+class _ProgramActivityStat {
+  final int rank;
+  final String title;
+  final String subtitle;
+  final int points;
+  final double percentage;
+
+  const _ProgramActivityStat({
+    required this.rank,
+    required this.title,
+    required this.subtitle,
+    required this.points,
+    required this.percentage,
+  });
 }
 
 // History Tab

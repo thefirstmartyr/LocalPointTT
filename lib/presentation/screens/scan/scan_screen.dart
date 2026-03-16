@@ -80,12 +80,25 @@ class _ScanScreenState extends State<ScanScreen> {
       final businessId = parts[1].trim();
 
       if (programId.isNotEmpty && businessId.isNotEmpty) {
+        final program = await _dataService.getProgramById(programId);
+        final resolvedBusinessId = program?.businessId ?? businessId;
+        final business = await _dataService.getBusinessById(resolvedBusinessId);
+        final existingEnrollment =
+            await _dataService.getUserProgramByUserAndProgram(userId, programId);
+
+        final businessName = business?.name ?? 'this business';
+        final programName = program?.name ?? 'this program';
+
+        if (existingEnrollment != null) {
+          return 'You are already enrolled in $businessName\'s "$programName" program.';
+        }
+
         await _dataService.enrollUserInProgram(
           userId: userId,
           programId: programId,
-          businessId: businessId,
+          businessId: resolvedBusinessId,
         );
-        return 'Successfully joined loyalty program $programId.';
+        return 'Successfully joined $businessName\'s "$programName" loyalty program.';
       }
     }
 

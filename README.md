@@ -1,5 +1,9 @@
 # local_point_tt
 
+## GitHub Pages Deployment
+
+Use `GITHUB_PAGES_SETUP.md` for the exact setup and deploy steps.
+
 ```markdown
 # Local Point TT - Flutter Project Initial Setup
 
